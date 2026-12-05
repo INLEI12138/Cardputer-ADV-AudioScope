@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cardputer 频谱模拟</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 掌机上的小仪器，只看这块 240×135 的屏
+   IDEA: Cardputer Adv 实机模拟器 —— 屏幕按真实像素渲染再整数放大
+   PICTURE: 机身 + 像素屏，5 个页面用键盘切换
+   COLOUR and TYPE: 深灰机身、黑屏青/琥珀读数；屏内 Inter 抗锯齿小字，页面说明用系统字体
+   LAYOUT: 居中机身，下方虚拟按键，再下方按键说明 */
+:root{color-scheme:dark;--bg:#0d1013;--body:#2a2e33;--line:#3a4048;--ink:#e7edf2;--mut:#8a96a2;--cy:#3fd6c6;--am:#ffb020}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:20px max(3vw,12px) 32px;display:grid;justify-items:center;gap:16px}
+h1{margin:0;font-size:22px;line-height:1.1}
+.sub{margin:-8px 0 0;color:var(--mut);font-size:14px;text-align:center}
+.dev{background:linear-gradient(#34393f,#24282c);border-radius:18px;padding:18px 18px 16px;box-shadow:0 20px 50px #0008,inset 0 1px 0 #ffffff18;max-width:100%}
+.bezel{background:#050607;border-radius:8px;padding:10px;position:relative;line-height:0}
+#scr{display:block;image-rendering:pixelated;image-rendering:crisp-edges;max-width:100%}
+.grid{position:absolute;inset:10px;pointer-events:none;opacity:.35}
+.keys{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:14px}
+.k{font:600 13px/1 system-ui,sans-serif;min-width:44px;min-height:40px;padding:0 10px;border-radius:7px;border:1px solid #15181b;background:linear-gradient(#4a5058,#3a3f45);color:#eef2f5;box-shadow:0 2px 0 #15181b;cursor:pointer}
+.k:active{transform:translateY(1px);box-shadow:0 1px 0 #15181b}
+.k:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.k small{display:block;font-weight:400;font-size:10px;color:#b7c0c8;margin-top:2px}
+.k.go{background:linear-gradient(#2fb3a6,#228a80)}
+</style>
+<div class="wrap">
+  <h1>Cardputer Adv 音频频谱 · 实机分辨率模拟</h1>
+  <p class="sub">屏幕按 240×135 真实像素绘制后整数倍放大，所见即设备上的样子</p>
+
+  <div class="dev">
+    <div class="bezel"><canvas id="scr" width="240" height="135"></canvas><div class="grid" id="pgrid"></div></div>
+    <div class="keys">
+      <button class="k go" data-k="Enter">Enter<small>麦克风</small></button>
+      <button class="k" data-k="m">M<small>演示</small></button>
+      <button class="k" data-k=",">,<small>← 页</small></button>
+      <button class="k" data-k="/">/<small>页 →</small></button>
+      <button class="k" data-k=";">;<small>增益+</small></button>
+      <button class="k" data-k=".">.<small>增益−</small></button>
+      <button class="k" data-k="f">F<small>冻结</small></button>
+      <button class="k" data-k="h">H<small>峰值</small></button>
+      <button class="k" data-k="l">L<small>频率轴</small></button>
+      <button class="k" data-k="c">C<small>配色</small></button>
+    </div>
+  </div>
+
+<style>
+.side{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;justify-content:center;font-size:14px;color:var(--mut)}
+.side label{display:flex;align-items:center;gap:8px}
+select{font:inherit;min-height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:#161a1e;color:var(--ink)}
+.fbtn{position:relative;display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#161a1e;color:var(--ink);cursor:pointer}
+.fbtn input{position:absolute;opacity:0;width:1px;height:1px}
+.fbtn:focus-within,select:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--cy)}
+#msg{min-height:1.5em;font-size:14px;color:var(--am);text-align:center}
+table{border-collapse:collapse;font-size:14px;width:min(560px,100%)}
+td{padding:6px 10px;border-bottom:1px solid #1f252b}td:first-child{white-space:nowrap;color:var(--cy);font-family:ui-monospace,Consolas,monospace}
+</style>
+  <div class="side">
+    <label>放大 <select id="sScale"><option value="0">自动</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+    <label><input id="sGrid" type="checkbox">像素网格</label>
+    <label>FFT <select id="sFft"><option>1024</option><option selected>2048</option><option>4096</option></select></label>
+    <label class="fbtn">载入音频文件<input id="fIn" type="file" accept="audio/*"></label>
+  </div>
+  <div id="msg"></div>
+  <table>
+    <tr><td>Enter</td><td>打开麦克风（浏览器会询问权限）</td></tr>
+    <tr><td>M</td><td>演示信号：扫频锯齿波 + 3 kHz 正弦 + 噪声（静音，不用麦克风）</td></tr>
+    <tr><td>, /  或 ← →</td><td>切换页面：频谱 / 瀑布 / 波形 / 调音 / 电平（也可按 1–5）</td></tr>
+    <tr><td>; .  或 ↑ ↓</td><td>增益 ±3 dB</td></tr>
+    <tr><td>F / 空格 · H · L</td><td>冻结画面 · 峰值保持开关 · 对数/线性频率轴</td></tr>
+    <tr><td>C</td><td>配色：音高彩虹（低音红 → 黄 → 绿 → 青 → 蓝 → 高音紫）/ 原来的电平配色</td></tr>
+  </table>
+  <p class="sub" style="margin:0">按键沿用 Cardputer 的方向键位（; . , /），移植时可以直接照搬。屏内频率范围 50 Hz – 8 kHz，模拟设备常用的 16 kHz 采样。</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const W=240,H=135,MIN=-100,MAX=-15,FLO=50,FHI=8000;
+const cv=$('scr'),g=cv.getContext('2d');g.imageSmoothingEnabled=false;
+const PAGES=['SPEC','WFALL','SCOPE','TUNER','LEVEL'];
+const st={page:0,gainDb:0,hold:true,log:true,frozen:false,fft:2048,src:'--',pitch:true};
+
+/* ---------- 音高配色：低音红 → 橙 → 黄 → 绿 → 青 → 蓝 → 高音紫，连续渐变，量化到 RGB565 ---------- */
+const HUE_N=128,LV_N=8;
+function hsl(h,s,l){const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1));
+  return [f(0),f(8),f(4)].map(v=>Math.round(v*255))}
+const q565=([r,g2,b])=>[r&0xF8,g2&0xFC,b&0xF8];
+const PRGB=[],PCSS=[];   // PRGB[h] = 纯色；PCSS[h][lv] = 不同亮度的 css 颜色
+for(let i=0;i<HUE_N;i++){const h=i/(HUE_N-1)*285;PRGB.push(q565(hsl(h,1,.55)));
+  PCSS.push(Array.from({length:LV_N},(_,j)=>{const[r,gg,b]=q565(hsl(h,1,.28+j/(LV_N-1)*.4));return`rgb(${r},${gg},${b})`}))}
+const pT=f=>clamp(Math.log(Math.max(f,FLO)/FLO)/Math.log(FHI/FLO));      // 频率在 50Hz–8kHz 上的位置（始终按对数，和坐标轴无关）
+const hIdx=f=>Math.round(pT(f)*(HUE_N-1));
+const pCol=(f,lv=LV_N-2)=>PCSS[hIdx(f)][lv];
+let ac=null,an=null,gn=null,srcN=null,stream=null,demo=[],media=null,tick=0;
+let freq=new Float32Array(0),time=new Float32Array(0),peaks=new Float32Array(0);
+const hist=new Float32Array(W).fill(-90);let hi=0,rmsHold=-90,dom={f:0,db:-120},lvl={rms:-120,pk:-120};
+
+const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
+const norm=db=>clamp((db-MIN)/(MAX-MIN));
+const nyq=()=>ac?ac.sampleRate/2:24000;
+const top=()=>Math.min(FHI,nyq());
+const tF=t=>st.log?FLO*Math.pow(top()/FLO,t):FLO+t*(top()-FLO);
+const fT=f=>st.log?Math.log(f/FLO)/Math.log(top()/FLO):(f-FLO)/(top()-FLO);
+const msg=t=>$('msg').textContent=t||'';
+
+/* ---------- 抗锯齿文字：统一用 Inter，小字 10px（实测 240×135 下最清楚） ---------- */
+const SANS='"Inter","Helvetica Neue",Arial,sans-serif';
+function txt(s,x,y,col='#e0f0ee',sz=8,al='l'){
+  s=String(s);const px=sz<=8?10:sz<=16?15:sz<=24?26:36,wt=sz<=8?500:600;
+  g.font=wt+' '+px+'px '+SANS;g.textBaseline='top';
+  g.textAlign=al==='r'?'right':al==='c'?'center':'left';g.fillStyle=col;
+  g.fillText(s,x,y);const w=Math.ceil(g.measureText(s).width);g.textAlign='left';return w;
+}
+
+/* ---------- 音频 ---------- */
+function alloc(){an.fftSize=st.fft;an.smoothingTimeConstant=.7;an.minDecibels=MIN;an.maxDecibels=MAX;
+  freq=new Float32Array(an.frequencyBinCount);time=new Float32Array(an.fftSize);peaks=new Float32Array(an.frequencyBinCount).fill(MIN)}
+function ensure(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();gn=ac.createGain();an=ac.createAnalyser();gn.connect(an);alloc();setGain()}if(ac.state==='suspended')ac.resume()}
+function setGain(){if(gn)gn.gain.value=Math.pow(10,st.gainDb/20)}
+function stopSrc(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  demo.forEach(n=>{try{n.stop&&n.stop()}catch(e){}try{n.disconnect()}catch(e){}});demo=[];
+  if(srcN){try{srcN.disconnect()}catch(e){}srcN=null}if(media){media.pause();media=null}}
+async function mic(){ensure();stopSrc();msg();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st.src='ERR';msg('这个页面拿不到麦克风：请用 Chrome/Edge 直接打开本文件，或经 localhost / https 访问');return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    srcN=ac.createMediaStreamSource(stream);srcN.connect(gn);st.src='MIC'}
+  catch(e){st.src='ERR';msg('麦克风被拒绝或不可用（'+(e.name||e)+'）')}}
+function demoSig(){ensure();stopSrc();msg();const t=ac.currentTime;
+  const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=600;
+  const l=ac.createOscillator();l.frequency.value=.12;const lg=ac.createGain();lg.gain.value=450;l.connect(lg);lg.connect(o.frequency);
+  const og=ac.createGain();og.gain.value=.25;o.connect(og);og.connect(gn);
+  const s=ac.createOscillator();s.frequency.value=3000;const sg=ac.createGain();sg.gain.value=.08;s.connect(sg);sg.connect(gn);
+  const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const n=ac.createBufferSource();n.buffer=b;n.loop=true;const ng=ac.createGain();ng.gain.value=.015;n.connect(ng);ng.connect(gn);
+  [o,l,s,n].forEach(x=>x.start(t));demo=[o,l,s,n,lg,og,sg,ng];st.src='DEMO'}
+function file(f){if(!f)return;ensure();stopSrc();msg();media=new Audio(URL.createObjectURL(f));media.loop=true;
+  srcN=ac.createMediaElementSource(media);srcN.connect(gn);srcN.connect(ac.destination);
+  media.play().then(()=>st.src='FILE').catch(e=>{st.src='ERR';msg('无法播放该文件（'+(e.name||e)+'）')})}
+
+function dbAt(a,f){const N=a.length;if(!N)return -Infinity;const b=f/nyq()*N,i=Math.floor(b),r=b-i;
+  if(i>=N-1)return a[N-1];const x=Math.max(a[i],MIN-20),y=Math.max(a[i+1],MIN-20);return x+(y-x)*r}
+function band(a,f0,f1){const k=a.length/nyq(),i0=Math.floor(f0*k),i1=Math.ceil(f1*k);if(i1<=i0+1)return dbAt(a,(f0+f1)/2);
+  let m=-Infinity;for(let i=i0;i<i1&&i<a.length;i++)if(a[i]>m)m=a[i];return m}
+function analyse(){let ss=0,pk=0;for(let i=0;i<time.length;i++){const v=time[i];ss+=v*v;const a=v<0?-v:v;if(a>pk)pk=a}
+  lvl={rms:20*Math.log10(Math.sqrt(ss/time.length)+1e-9),pk:20*Math.log10(pk+1e-9)};
+  const N=freq.length,k=nyq()/N;let bi=-1,bv=-Infinity;
+  for(let i=Math.ceil(40/k);i<N-1&&i*k<FHI;i++)if(freq[i]>bv){bv=freq[i];bi=i}
+  let f=0;if(bi>0&&bv>-75){const a=freq[bi-1],b=freq[bi],c=freq[bi+1],dn=a-2*b+c;f=(bi+clamp(dn?.5*(a-c)/dn:0,-.5,.5))*k}
+  dom={f,db:bv}}
+
+/* ---------- 瀑布缓冲（240×112，每帧左移 1 像素） ---------- */
+const WY=13,WH=112,wfImg=g.createImageData(W,WH),wf32=new Uint32Array(wfImg.data.buffer);wf32.fill(0xff0a0605);
+const LUT=(()=>{const s=[[0,[5,6,10]],[.28,[30,20,100]],[.52,[170,30,110]],[.74,[250,110,30]],[.9,[255,210,60]],[1,[255,255,230]]],o=new Uint32Array(256);
+  for(let i=0;i<256;i++){const v=i/255;let k=0;while(k<s.length-2&&v>s[k+1][0])k++;const[a,A]=s[k],[b,B]=s[k+1],t=(v-a)/(b-a);
+    const[r,gg,bb]=A.map((c,j)=>Math.round(c+(B[j]-c)*t));o[i]=(255<<24|(bb&0xF8)<<16|(gg&0xFC)<<8|(r&0xF8))>>>0}return o})();
+function wfPush(){for(let y=0;y<WH;y++){const o=y*W,f=tF(1-y/(WH-1)),v=norm(dbAt(freq,f));wf32.copyWithin(o,o+1,o+W);
+  if(!st.pitch){wf32[o+W-1]=LUT[Math.round(v*255)];continue}
+  // 色相 = 音高，亮度 = 响度；很响的地方往白色过渡
+  const c=PRGB[hIdx(f)],e=Math.pow(clamp((v-.1)/.7),1.1),w=clamp((v-.72)/.28)*.7,
+    ch=k=>Math.round(c[k]*e*(1-w)+255*w)&(k===1?0xFC:0xF8);
+  wf32[o+W-1]=(255<<24|ch(2)<<16|ch(1)<<8|ch(0))>>>0}}
+
+/* ---------- 各页面 ---------- */
+const C={bg:'#000',dim:'#17302d',grid:'#0f2220',cy:'#3fd6c6',am:'#ffb020',red:'#ff3030',grn:'#20e0a0',wh:'#e8f0ee',mut:'#7f918e'};
+const fl=f=>f>=1000?(f/1000)+'k':String(f);
+function fAxis(y){(st.log?[100,300,1000,3000,8000]:[1000,2000,4000,6000,8000]).filter(f=>f<=top()).forEach(f=>{
+  const x=Math.round(fT(f)*(W-1));g.fillStyle=C.dim;g.fillRect(x,y-2,1,2);txt(fl(f),clamp(x,1,W-12),y,C.mut,8,x>W-14?'r':'c')})}
+function noteOf(f){const m=69+12*Math.log2(f/440),r=Math.round(m);return{n:['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][(r%12+12)%12]+(Math.floor(r/12)-1),c:Math.round((m-r)*100)}}
+
+function pSpec(){const y0=122,h=102,nb=48,bw=5;
+  for(let db=-20;db>MIN;db-=20){const y=Math.round(y0-norm(db)*h);for(let x=0;x<W;x+=3){g.fillStyle=C.grid;g.fillRect(x,y,1,1)}}
+  if(st.pitch)for(let x=0;x<W;x++){g.fillStyle=pCol(tF(x/(W-1)),3);g.fillRect(x,y0+1,1,2)}   // 色带图例
+  for(let i=0;i<nb;i++){const f0=tF(i/nb),f1=tF((i+1)/nb),n=Math.round(norm(band(freq,f0,f1))*h/2),x=i*bw,fc=Math.sqrt(f0*f1);
+    for(let s=0;s<n;s++){const v=s*2/h;
+      g.fillStyle=st.pitch?pCol(fc,Math.min(LV_N-1,Math.round(v*1.3*(LV_N-1)))):v>.85?C.red:v>.65?C.am:C.grn;g.fillRect(x,y0-s*2-1,bw-1,1)}
+    if(st.hold){const p=Math.round(norm(band(peaks,f0,f1))*h);g.fillStyle=C.wh;g.fillRect(x,y0-p-1,bw-1,1)}}
+  if(dom.f>0)txt(Math.round(dom.f)+'Hz '+noteOf(dom.f).n,W-1,14,st.pitch?pCol(dom.f):C.am,8,'r');
+  fAxis(126)}
+function pWf(){g.putImageData(wfImg,0,WY);
+  (st.log?[100,1000,4000]:[2000,4000,6000]).forEach(f=>{const y=WY+Math.round((1-fT(f))*(WH-1));g.fillStyle='#ffffff60';g.fillRect(0,y,3,1);txt(fl(f),4,y-4,C.wh)})
+  txt('8k',4,WY,C.wh);txt(st.log?'50':'',4,WY+WH-9,C.wh);txt('<- TIME',W-1,126,C.mut,8,'r')}
+function pScope(){const y0=13,h=110,mid=y0+(h>>1);
+  for(let x=0;x<W;x+=2){g.fillStyle=C.dim;g.fillRect(x,mid,1,1)}for(let x=0;x<W;x+=6){g.fillStyle=C.grid;g.fillRect(x,y0+(h>>2),1,1);g.fillRect(x,y0+3*h/4|0,1,1)}
+  const n=time.length;let t0=0;for(let i=1;i<n/2;i++){if(time[i-1]<0&&time[i]>=0){t0=i;break}}
+  const len=Math.min(n-t0,Math.round(ac.sampleRate*.02));let py=null,clip=false;
+  const wc=st.pitch&&dom.f>0?pCol(dom.f):C.cy;   // 波形颜色跟着主频走
+  for(let x=0;x<W;x++){const v=time[t0+Math.floor(x/W*len)]||0;if(Math.abs(v)>=.99)clip=true;const y=Math.round(mid-clamp(v,-1,1)*(h/2-2));
+    g.fillStyle=clip?(st.pitch?C.wh:C.red):wc;const a=py===null?y:py;g.fillRect(x,Math.min(a,y),1,Math.abs(a-y)+1);py=y}
+  txt('20ms',1,126,C.mut);txt('PK '+(lvl.pk<-99?'--':lvl.pk.toFixed(1))+'dB',W-1,126,clip?C.red:C.mut,8,'r')}
+function pTuner(){if(!(dom.f>0)){txt('NO PITCH',W/2,60,C.mut,16,'c');return}
+  const{n,c}=noteOf(dom.f),ok=Math.abs(c)<=5,col=ok?C.grn:Math.abs(c)<=20?C.am:C.red;
+  txt(n,W/2,22,st.pitch?pCol(dom.f,LV_N-1):col,32,'c');txt(dom.f.toFixed(1)+' Hz',W/2,62,C.wh,8,'c');
+  if(st.pitch){const x0=20,w=200,p=Math.round(pT(dom.f)*(w-1));   // 音高色带 + 当前位置
+    for(let x=0;x<w;x++){g.fillStyle=pCol(FLO*Math.pow(FHI/FLO,x/(w-1)),2);g.fillRect(x0+x,119,1,3)}
+    g.fillStyle=C.wh;g.fillRect(x0+p,115,1,10)}
+  const y=86,x0=20,w=200;g.fillStyle=C.dim;g.fillRect(x0,y,w,1);
+  for(let k=-50;k<=50;k+=10){const x=x0+Math.round((k+50)/100*w);g.fillStyle=k===0?C.wh:C.mut;g.fillRect(x,y-(k===0?6:3),1,k===0?13:7)}
+  const nx=x0+Math.round((clamp(c,-50,50)+50)/100*w);g.fillStyle=col;g.fillRect(nx-1,y-9,3,19);
+  txt('-50',x0,100,C.mut,8,'c');txt('+50',x0+w,100,C.mut,8,'c');txt((c>0?'+':'')+c+' CENT',W/2,100,col,8,'c')}
+function pLevel(){
+  txt(lvl.rms<-99?'--':lvl.rms.toFixed(1),8,16,lvl.rms>-6?C.red:C.cy,24);txt('dBFS RMS',10,42,C.mut);
+  txt('PEAK '+(lvl.pk<-99?'--':lvl.pk.toFixed(1)),W-4,18,C.am,8,'r');txt('HOLD '+rmsHold.toFixed(1),W-4,30,C.wh,8,'r');
+  const y=54,segs=40,sw=6;for(let s=0;s<segs;s++){const db=-60+s*1.5,on=lvl.rms>=db,col=db>-6?C.red:db>-18?C.am:C.grn;
+    g.fillStyle=on?col:'#0d1a18';g.fillRect(s*sw,y,sw-1,10)}
+  const hx=Math.round(clamp((rmsHold+60)/60)*segs*sw);g.fillStyle=C.wh;g.fillRect(Math.min(hx,W-1),y-2,1,14);
+  const gy=72,gh=52;g.fillStyle=C.grid;for(let x=0;x<W;x+=4){g.fillRect(x,gy,1,1);g.fillRect(x,gy+gh/2|0,1,1)}
+  let py=null;for(let x=0;x<W;x++){const v=hist[(hi+1+x)%W],yy=gy+gh-Math.round(clamp((v+60)/60)*gh);g.fillStyle=C.cy;const a=py===null?yy:py;g.fillRect(x,Math.min(a,yy),1,Math.abs(a-yy)+1);py=yy}
+  txt('-60',1,126,C.mut);txt('LAST 4s',W-1,126,C.mut,8,'r')}
+
+function bar(){g.fillStyle='#0a1a18';g.fillRect(0,0,W,11);
+  let x=1;PAGES.forEach((p,i)=>{if(i===st.page){g.font='500 10px '+SANS;const w=Math.ceil(g.measureText(p).width);g.fillStyle=C.cy;g.fillRect(x,0,w+5,11);txt(p,x+2,0,'#001a16');x+=w+7}else{x+=txt(i+1,x+1,0,C.mut)+4}});
+  let r=W-2;const put=(t,c)=>{r-=txt(t,r,0,c,8,'r')+4};
+  put(st.src,st.src==='ERR'?C.red:st.src==='--'?C.mut:C.grn);
+  if(st.gainDb)put('+'+st.gainDb+'dB',C.am);if(st.frozen)put('FRZ',C.red);if(!st.log)put('LIN',C.wh);
+  g.fillStyle=C.dim;g.fillRect(0,11,W,1)}
+function splash(){txt('AUDIO SCOPE',W/2,30,C.cy,16,'c');txt('v0.1  240x135',W/2,52,C.mut,8,'c');
+  txt('ENTER  MIC',W/2,78,C.wh,8,'c');txt('M  DEMO SIGNAL',W/2,92,C.wh,8,'c');if((tick>>5)&1)txt('> READY',W/2,114,C.am,8,'c')}
+
+function frame(){requestAnimationFrame(frame);tick++;
+  if(an&&!st.frozen){an.getFloatFrequencyData(freq);an.getFloatTimeDomainData(time);
+    for(let i=0;i<freq.length;i++){const v=freq[i];peaks[i]=v>peaks[i]?v:Math.max(MIN,peaks[i]-.4)}
+    analyse();wfPush();rmsHold=Math.max(lvl.rms,rmsHold-.25);hi=(hi+1)%W;hist[hi]=lvl.rms}
+  g.fillStyle=C.bg;g.fillRect(0,0,W,H);bar();
+  if(!an||st.src==='--'){splash();return}
+  [pSpec,pWf,pScope,pTuner,pLevel][st.page]()}
+
+/* ---------- 输入 ---------- */
+function key(k){
+  if(k==='Enter')mic();else if(k==='m'||k==='M')demoSig();
+  else if(k===','||k==='ArrowLeft')st.page=(st.page+4)%5;else if(k==='/'||k==='ArrowRight')st.page=(st.page+1)%5;
+  else if(k===';'||k==='ArrowUp'){st.gainDb=Math.min(30,st.gainDb+3);setGain()}
+  else if(k==='.'||k==='ArrowDown'){st.gainDb=Math.max(0,st.gainDb-3);setGain()}
+  else if(k==='f'||k==='F'||k===' ')st.frozen=!st.frozen;
+  else if(k==='h'||k==='H'){st.hold=!st.hold;peaks.fill(MIN)}
+  else if(k==='l'||k==='L')st.log=!st.log;
+  else if(k==='c'||k==='C')st.pitch=!st.pitch;
+  else if(k>='1'&&k<='5')st.page=+k-1;else return false;return true}
+document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey)return;if(key(e.key))e.preventDefault()});
+document.querySelectorAll('.k').forEach(b=>b.addEventListener('click',()=>key(b.dataset.k)));
+$('fIn').onchange=e=>file(e.target.files[0]);
+$('sFft').onchange=e=>{st.fft=+e.target.value;if(an)alloc()};
+
+function scale(){const v=+$('sScale').value,avail=Math.min(window.innerWidth-80,1100);
+  const s=v||clamp(Math.floor(Math.min(avail/W,(window.innerHeight-330)/H)),2,5);
+  cv.style.width=W*s+'px';cv.style.height=H*s+'px';
+  $('pgrid').style.background=$('sGrid').checked?`linear-gradient(90deg,#000 1px,transparent 1px) 0 0/${s}px ${s}px,linear-gradient(#000 1px,transparent 1px) 0 0/${s}px ${s}px`:'none'}
+const ro=new ResizeObserver(scale);ro.observe(document.body);
+$('sScale').onchange=scale;$('sGrid').onchange=scale;scale();
+frame();
+}
+</script>
+</body>
+</html>
