@@ -50,7 +50,7 @@
 
 ### 安装
 
-在 [Releases](https://github.com/INLEI12138/Cardputer-ADV-AudioScope/releases) 下载：
+在 [`firmware/`](firmware/) 目录下载：
 
 - **`AudioScope-v0.1.0-launcher.bin`**：app 固件。放到 SD 卡里，用 [Launcher](https://github.com/bmorcelli/Launcher) 安装。
 - **`AudioScope-v0.1.0-full.bin`**：完整合并固件（含 bootloader 和分区表），从地址 `0x0` 烧录，适用于 M5Burner 或 esptool：
@@ -93,6 +93,7 @@ src/fonts_inter.h     Inter 抗锯齿字体（VLW）
 tools/mkvlw.py        TTF → VLW 转换脚本
 web/                  网页模拟器和桌面版
 docs/                 截图
+firmware/             编译好的固件
 ```
 
 ### 许可
@@ -147,7 +148,7 @@ docs/                 截图
 
 ### Install
 
-Download from [Releases](https://github.com/INLEI12138/Cardputer-ADV-AudioScope/releases):
+Download from the [`firmware/`](firmware/) folder:
 
 - **`AudioScope-v0.1.0-launcher.bin`**: app-only firmware. Copy it to the SD card and install it with [Launcher](https://github.com/bmorcelli/Launcher).
 - **`AudioScope-v0.1.0-full.bin`**: merged image (bootloader, partition table and app). Flash it at `0x0` with M5Burner or esptool:
@@ -190,6 +191,7 @@ src/fonts_inter.h     Inter anti-aliased fonts (VLW)
 tools/mkvlw.py        TTF → VLW converter
 web/                  web simulator and desktop version
 docs/                 screenshots
+firmware/             prebuilt firmware
 ```
 
 ### License
